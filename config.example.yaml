@@ -1,0 +1,17 @@
+targets:
+  checkout_local:
+    baseline: /charts/baseline
+    chart: /charts/candidate
+    values:
+      - /config/common.yaml
+      - /config/staging.yaml
+  checkout_staging:
+    chart: /repositories/example/charts/checkout
+    values:
+      - /repositories/example/config/common.yaml
+      - /repositories/example/config/staging.yaml
+    release:
+      name: checkout
+      namespace: staging
+      context: example-context
+      kubeconfig: /private/readonly-kubeconfig

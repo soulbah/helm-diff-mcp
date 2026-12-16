@@ -1,0 +1,13 @@
+targets:
+  checkout_staging:
+    docker_sandbox:
+      name: checkout-sandbox
+    chart: /home/agent/workspace/chart-repo/charts/checkout
+    values:
+      - /home/agent/workspace/config-repo/base.yaml
+      - /home/agent/workspace/environments-repo/staging.yaml
+    release:
+      name: checkout
+      namespace: staging
+      context: example-context
+      kubeconfig: /private/readonly-kubeconfig
