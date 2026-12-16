@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -188,7 +189,11 @@ func TestSandboxDefaultBinaryUsesHostHome(t *testing.T) {
 	a, _ := releaseFixture(t)
 	home := t.TempDir()
 	binary := testHostPath(t, "sbx")
-	t.Setenv("HOME", home)
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", home)
+	} else {
+		t.Setenv("HOME", home)
+	}
 	a.sbxExecutable = func() string { return binary }
 	target := a.config.Targets["demo"]
 	target.Candidate = "/workspace/chart"
