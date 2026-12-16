@@ -70,6 +70,7 @@ cp "$GH_TEST_RELEASE"/*.zip "$GH_TEST_RELEASE/checksums.txt" "$dest/"
     & $pwsh -NoProfile -File $installer -Tag 'v2026.1216.1'
     if ($LASTEXITCODE -eq 0) { throw 'Installer accepted an invalid checksum' }
     if ([System.IO.File]::ReadAllText($installed) -ne 'synthetic binary') { throw 'Rejected archive replaced the binary' }
+    $global:LASTEXITCODE = 0
     Write-Output 'Installer accepted the valid archive and rejected the invalid checksum.'
 } finally {
     $env:PATH = $oldPath
