@@ -28,6 +28,10 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: go build ./...
+      - name: Test shell installer
+        if: runner.os != 'Windows'
+        shell: bash
+        run: sh scripts/test-install.sh
       - name: Check PowerShell installer syntax
         if: runner.os == 'Windows'
         shell: pwsh

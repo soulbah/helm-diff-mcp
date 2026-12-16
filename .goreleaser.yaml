@@ -11,10 +11,22 @@ builds:
 archives:
   - formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+      - THIRD_PARTY_NOTICES
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - docs/**/*
+      - docs/*.md
     format_overrides:
       - goos: windows
         formats: [zip]
 checksum:
-  name_template: checksums.txt
+  name_template: SHA256SUMS
 changelog:
   disable: true
+release:
+  extra_files:
+    - glob: scripts/install.sh
+    - glob: scripts/install.ps1
