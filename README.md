@@ -1,33 +1,13 @@
 # Helm Diff MCP
 
-See how an uncommitted chart change compares with a deployed Helm release, without deploying it.
+Ask your agent what would change in a Helm release before you commit or deploy.
 
-![A local chart and a deployed release are compared by the MCP server.](docs/assets/comparison.svg)
-
-For example, after changing the checkout image locally, `helm_diff` returns the native diff:
+Helm Diff MCP includes the [helm-diff](https://github.com/databus23/helm-diff) comparison engine in a single binary.
 
 ```diff
-default, checkout, Deployment (apps) has changed:
-  # Source: checkout/templates/resource.yaml
-  apiVersion: apps/v1
-  kind: Deployment
-  metadata:
-    name: checkout
-    namespace: default
-  spec:
-    replicas: 1
-    template:
-      metadata:
-        labels:
-          app: checkout
-      spec:
-        containers:
-          - name: app
--           image: example.invalid/checkout:v1
-+           image: example.invalid/checkout:v2
+- image: nginx:1.27.4-alpine
++ image: nginx:1.27.5-alpine
 ```
-
-The comparison reads the files currently on disk, including uncommitted edits. It does not change the release.
 
 ## Install
 
@@ -83,13 +63,13 @@ The host configuration chooses the chart, values and release. A client cannot pa
 
 ## Interpret the result
 
-The text response is the native, non-colored diff. Secret values are redacted by default, but resource names and values from other kinds can appear, so treat the response as sensitive. Structured content separately reports change counts, resource actions and the release revision.
+The diff compares your local chart with the last deployed Helm manifest, not the live cluster. The candidate uses chart defaults and the configured values, not values from the deployed release.
 
-The release side uses the stored rendered manifest. The candidate uses chart defaults and the configured values, not previously deployed values or live cluster capabilities. This is a two-state comparison, not a drift check or a three-way upgrade simulation.
+### Security
 
-Rendering uses offline default Kubernetes capabilities, includes hooks except test hooks, excludes CRDs from `crds/`, and does not download dependencies or run post-renderers. Files are read sequentially rather than atomically; avoid editing them during a comparison.
+Helm Diff masks Kubernetes Secret data by default. Values in ConfigMaps and annotations remain visible.
 
-The rendering worker runs as the server user without operating-system filesystem or network isolation. Only use charts and configuration from sources you trust.
+[Douve](https://github.com/soulbah/douve) can redact sensitive values from the diff before it reaches your agent.
 
 ## More comparisons
 

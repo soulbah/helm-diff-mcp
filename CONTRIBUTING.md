@@ -2,7 +2,7 @@
 
 Changes and focused bug reports are welcome. Explain the behavior you expect and include a minimal example without credentials, private chart contents or cluster data.
 
-To build from source, install the Go version specified in `go.mod`, then run:
+To check a source checkout, install the Go version specified in `go.mod`, then run:
 
 ```sh
 make check
