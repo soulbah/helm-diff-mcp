@@ -1,6 +1,6 @@
 # Security
 
-Do not disclose a suspected vulnerability in a public issue. Contact a maintainer through an existing private channel, or use GitHub's private vulnerability reporting when it is available in the repository's Security tab.
+Do not disclose a suspected vulnerability in a public issue. Use [GitHub's private vulnerability reporting](https://github.com/soulbah/helm-diff-mcp/security/advisories/new) or contact a maintainer through an existing private channel.
 
 Describe the affected version, impact and a minimal reproduction. Do not include real credentials, private chart contents or cluster data.
 

@@ -45,8 +45,10 @@ jobs:
         shell: bash
         run: |
           sha=$(git rev-parse HEAD)
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&per_page=100" \
-            | jq -s -e --arg sha "$sha" '[.[].workflow_runs[] | select(.head_sha == $sha and .head_branch == "main")] | max_by([.run_number, .run_attempt]) | .conclusion == "success"'
+          run_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=100" \
+            | jq -s -er --arg sha "$sha" '[.[].workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and (.event == "push" or .event == "workflow_dispatch"))] | max_by([.run_number, .run_attempt]) | select(.conclusion == "success") | .id')
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=latest&per_page=100" \
+            | jq -s -e '[.[].jobs[]] as $jobs | ["check (ubuntu-latest)", "check (macos-latest)", "check (windows-latest)", "check (windows-arm64)"] | all(.[]; . as $name | any($jobs[]; .name == $name and .conclusion == "success"))'
       - name: Prepare reviewed release notes
         env:
           RELEASE_NOTES: ${{ inputs.notes }}
@@ -55,10 +57,11 @@ jobs:
           [[ "$RELEASE_NOTES" =~ [^[:space:]] ]]
           printf '%s\n' "$RELEASE_NOTES" > "$RUNNER_TEMP/release-notes.md"
           go run ./tools/release-notes --check "$RUNNER_TEMP/release-notes.md"
+          printf '%s' "$RELEASE_NOTES" > "$RUNNER_TEMP/goreleaser-notes.md"
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           version: v2.12.7
-          args: release --clean --release-notes ${{ runner.temp }}/release-notes.md
+          args: release --clean --release-notes ${{ runner.temp }}/goreleaser-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
@@ -69,3 +72,12 @@ jobs:
           subject-path: |
             dist/*.tar.gz
             dist/*.zip
+
+  verify-windows:
+    needs: release
+    if: ${{ !github.event.repository.private }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify-published-windows.yml
+    with:
+      version: ${{ inputs.tag }}
