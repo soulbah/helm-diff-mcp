@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an improvement to Helm Diff MCP.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to accomplish with Helm Diff MCP?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior you would like.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Use synthetic examples only. Do not include real manifests, secrets, or private data.
