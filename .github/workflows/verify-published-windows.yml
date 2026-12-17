@@ -1,0 +1,78 @@
+name: Verify published Windows installation
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published release tag
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            os_architecture: X64
+            machine: 34404
+          - runner: windows-11-arm
+            os_architecture: Arm64
+            machine: 43620
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Install and verify published binary
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.version }}
+          EXPECTED_OS_ARCH: ${{ matrix.os_architecture }}
+          EXPECTED_MACHINE: ${{ matrix.machine }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RELEASE_VERSION -cnotmatch '^v[0-9]{4}\.(1[0-2]|[1-9])(0[1-9]|[12][0-9]|3[01])\.[1-9][0-9]*$') { throw 'Invalid release tag' }
+          if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -cne $env:EXPECTED_OS_ARCH) { throw 'Unexpected OS architecture' }
+          $base = "https://github.com/soulbah/helm-diff-mcp/releases/download/$env:RELEASE_VERSION"
+          $sums = Join-Path $env:RUNNER_TEMP 'SHA256SUMS'
+          $installer = Join-Path $env:RUNNER_TEMP 'install.ps1'
+          Invoke-WebRequest "$base/SHA256SUMS" -OutFile $sums
+          Invoke-WebRequest "$base/install.ps1" -OutFile $installer
+          $entries = @(Get-Content -LiteralPath $sums | Where-Object { $_ -cmatch 'install\.ps1\s*$' })
+          if ($entries.Count -eq 1) {
+            if ($entries[0] -cnotmatch '^([0-9a-fA-F]{64})  install\.ps1$') { throw 'Invalid installer checksum' }
+            $expected = $Matches[1]
+          } elseif ($entries.Count -eq 0 -and $env:RELEASE_VERSION -cin @('v2026.1216.1', 'v2026.1217.1')) {
+            $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+            $release = Invoke-RestMethod -Uri "https://api.github.com/repos/soulbah/helm-diff-mcp/releases/tags/$env:RELEASE_VERSION" -Headers $headers
+            if ($release.tag_name -cne $env:RELEASE_VERSION) { throw 'Release tag mismatch' }
+            $assets = @($release.assets | Where-Object { $_.name -ceq 'install.ps1' })
+            if ($assets.Count -ne 1 -or $assets[0].state -cne 'uploaded' -or
+                $assets[0].digest -cnotmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'Invalid installer asset digest' }
+            $expected = $Matches[1]
+          } else {
+            throw 'Missing or ambiguous installer checksum'
+          }
+          if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ine $expected) { throw 'Installer checksum mismatch' }
+          Remove-Item Env:GH_TOKEN
+          Remove-Variable headers -ErrorAction SilentlyContinue
+          $dir = Join-Path $env:RUNNER_TEMP 'helm-diff-mcp-install'
+          & $installer -Version $env:RELEASE_VERSION -Prefix $dir
+          $binary = Join-Path $dir 'bin/helm-diff-mcp.exe'
+          $bytes = [System.IO.File]::ReadAllBytes($binary)
+          if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) { throw 'Invalid PE binary' }
+          $offset = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ($offset -lt 0 -or $offset -gt $bytes.Length - 6) { throw 'Invalid PE header offset' }
+          if ([BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550) { throw 'Invalid PE signature' }
+          if ([BitConverter]::ToUInt16($bytes, $offset + 4) -ne [int]$env:EXPECTED_MACHINE) { throw 'Unexpected binary architecture' }

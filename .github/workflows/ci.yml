@@ -4,17 +4,102 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.classify.outputs.full }}
+      pages: ${{ steps.classify.outputs.pages }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: classify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            printf 'full=true\npages=false\n' >> "$GITHUB_OUTPUT"
+          elif [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && ! "$BASE_SHA" =~ ^0+$ ]] &&
+             [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             git cat-file -e "$BASE_SHA^{commit}" && git cat-file -e "$HEAD_SHA^{commit}" &&
+             git diff --name-only --no-renames -z "$BASE_SHA" "$HEAD_SHA" -- > "$RUNNER_TEMP/changed-paths"; then
+            pages=false
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                scripts/install.sh|scripts/install.ps1|.github/workflows/pages.yml) pages=true ;;
+              esac
+            done < "$RUNNER_TEMP/changed-paths"
+            scope=''
+            if git show "$BASE_SHA:scripts/classify-ci.sh" > "$RUNNER_TEMP/classify-ci.sh"; then
+              scope=$(bash "$RUNNER_TEMP/classify-ci.sh" < "$RUNNER_TEMP/changed-paths" | sed -n '1p') || scope=''
+            fi
+            case "$scope" in
+              full=true|full=false) printf '%s\n' "$scope" >> "$GITHUB_OUTPUT" ;;
+              *) echo 'full=true' >> "$GITHUB_OUTPUT" ;;
+            esac
+            printf 'pages=%s\n' "$pages" >> "$GITHUB_OUTPUT"
+          else
+            echo 'Unable to determine changed paths; automatic Pages deployment is skipped.' >&2
+            printf 'full=true\npages=false\n' >> "$GITHUB_OUTPUT"
+          fi
+
+  validate-ubuntu:
+    name: validate (ubuntu-latest)
+    needs: changes
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful classification
+        env:
+          RESULT: ${{ needs.changes.result }}
+          FULL: ${{ needs.changes.outputs.full }}
+          PAGES: ${{ needs.changes.outputs.pages }}
+        run: |
+          test "$RESULT" = success
+          [[ "$FULL" == true || "$FULL" == false ]]
+          [[ "$PAGES" == true || "$PAGES" == false ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate issue forms
+        if: needs.changes.outputs.full == 'false'
+        run: ruby scripts/check-docs.rb
+      - name: Test change classification
+        if: needs.changes.outputs.full == 'true'
+        run: bash scripts/test-classify-ci.sh
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        if: needs.changes.outputs.full == 'true'
+        with:
+          go-version-file: go.mod
+      - name: Check formatting
+        if: needs.changes.outputs.full == 'true'
+        shell: bash
+        run: |
+          git ls-files -z '*.go' | xargs -0 gofmt -l > "$RUNNER_TEMP/unformatted"
+          test ! -s "$RUNNER_TEMP/unformatted"
+      - if: needs.changes.outputs.full == 'true'
+        run: go vet ./...
+      - if: needs.changes.outputs.full == 'true'
+        run: go test -race ./...
+      - if: needs.changes.outputs.full == 'true'
+        run: go build ./...
+      - if: needs.changes.outputs.full == 'true'
+        run: sh scripts/test-install.sh
+
+  check-macos:
+    name: check (macos-latest)
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -28,12 +113,27 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: go build ./...
-      - name: Test shell installer
-        if: runner.os != 'Windows'
+      - run: sh scripts/test-install.sh
+
+  check-windows:
+    name: check (windows-latest)
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Check formatting
         shell: bash
-        run: sh scripts/test-install.sh
+        run: |
+          git ls-files -z '*.go' | xargs -0 gofmt -l > "$RUNNER_TEMP/unformatted"
+          test ! -s "$RUNNER_TEMP/unformatted"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./...
       - name: Check PowerShell installer syntax
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $tokens = $null
@@ -41,6 +141,84 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile("$PWD/scripts/install.ps1", [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -ne 0) { $errors | Out-String | Write-Error }
       - name: Test Windows installer
-        if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/test-install.ps1
+
+  check-windows-arm:
+    name: check (windows-arm64)
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          architecture: arm64
+      - name: Verify native architecture
+        shell: pwsh
+        run: |
+          if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -cne 'Arm64') { throw 'Unexpected OS architecture' }
+          if ((go env GOHOSTARCH) -cne 'arm64' -or (go env GOARCH) -cne 'arm64') { throw 'Go is not native ARM64' }
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build ./...
+      - name: Test Windows installer
+        shell: pwsh
+        run: ./scripts/test-install.ps1
+
+  check-ubuntu:
+    name: check (ubuntu-latest)
+    needs: [changes, validate-ubuntu, check-macos, check-windows, check-windows-arm]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require appropriate checks
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          FULL: ${{ needs.changes.outputs.full }}
+          LINUX: ${{ needs.validate-ubuntu.result }}
+          MACOS: ${{ needs.check-macos.result }}
+          WINDOWS: ${{ needs.check-windows.result }}
+          WINDOWS_ARM: ${{ needs.check-windows-arm.result }}
+        shell: bash
+        run: |
+          test "$CHANGES" = success
+          test "$LINUX" = success
+          if [[ "$FULL" == true ]]; then
+            test "$MACOS" = success && test "$WINDOWS" = success && test "$WINDOWS_ARM" = success
+          elif [[ "$FULL" == false ]]; then
+            test "$MACOS" = skipped && test "$WINDOWS" = skipped && test "$WINDOWS_ARM" = skipped
+          else
+            exit 1
+          fi
+
+  pages:
+    needs: [changes, check-ubuntu]
+    if: needs.changes.outputs.pages == 'true' && needs.check-ubuntu.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - name: Prepare installer
+        run: mkdir public && cp scripts/install.sh public/install.sh && cp scripts/install.ps1 public/install.ps1
+      - name: Archive installer
+        run: tar --dereference --hard-dereference --directory public -cf "$RUNNER_TEMP/artifact.tar" --exclude=.git --exclude=.github .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+      - id: deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

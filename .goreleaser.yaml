@@ -6,6 +6,8 @@ builds:
       - CGO_ENABLED=0
     flags:
       - -trimpath
+    ldflags:
+      - -s -w -X github.com/soulbah/helm-diff-mcp/internal/adapter.serverVersion={{ .Version }}
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
 archives:
@@ -24,8 +26,9 @@ archives:
         formats: [zip]
 checksum:
   name_template: SHA256SUMS
-changelog:
-  disable: true
+  extra_files:
+    - glob: scripts/install.sh
+    - glob: scripts/install.ps1
 release:
   extra_files:
     - glob: scripts/install.sh
