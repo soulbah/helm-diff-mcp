@@ -9,8 +9,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+var serverVersion = "dev"
+
 func Server(a *Adapter) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "helm-diff-mcp", Version: "0.1.0"}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: "helm-diff-mcp", Version: serverVersion}, nil)
 	s.AddTool(&mcp.Tool{
 		Name:         "helm_diff",
 		Description:  "Compare host-configured charts or a deployed release, returning redacted resource actions.",
