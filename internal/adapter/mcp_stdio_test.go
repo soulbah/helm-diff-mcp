@@ -56,6 +56,9 @@ func TestMCPStdioSubprocess(t *testing.T) {
 	if capabilities == nil || capabilities.Tools == nil || capabilities.Tools.ListChanged {
 		t.Fatalf("expected static tools capability, got %+v", capabilities)
 	}
+	if capabilities.Logging == nil {
+		t.Fatal("expected the existing logging capability")
+	}
 
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil || len(tools.Tools) != 1 || tools.Tools[0].Name != "helm_diff" {

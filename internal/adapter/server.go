@@ -15,7 +15,7 @@ func Server(a *Adapter) *mcp.Server {
 	// This server registers its complete tool catalog before accepting clients.
 	// The SDK otherwise infers listChanged=true for every registered tool.
 	s := mcp.NewServer(&mcp.Implementation{Name: "helm-diff-mcp", Version: serverVersion}, &mcp.ServerOptions{
-		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Logging: &mcp.LoggingCapabilities{}},
 	})
 	s.AddTool(&mcp.Tool{
 		Name:         "helm_diff",
