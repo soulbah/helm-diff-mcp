@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -51,10 +52,43 @@ func TestMCPStdioSubprocess(t *testing.T) {
 	if err != nil {
 		t.Fatal("MCP initialization over stdio failed")
 	}
+	capabilities := session.InitializeResult().Capabilities
+	if capabilities == nil || capabilities.Tools == nil || capabilities.Tools.ListChanged {
+		t.Fatalf("expected static tools capability, got %+v", capabilities)
+	}
 
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil || len(tools.Tools) != 1 || tools.Tools[0].Name != "helm_diff" {
 		t.Fatalf("unexpected tool discovery: %v", err)
+	}
+	resolveSchema := func(value any) *jsonschema.Resolved {
+		t.Helper()
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema jsonschema.Schema
+		if err := json.Unmarshal(data, &schema); err != nil {
+			t.Fatal(err)
+		}
+		resolved, err := schema.Resolve(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resolved
+	}
+	inputSchema := resolveSchema(tools.Tools[0].InputSchema)
+	if err := inputSchema.Validate(map[string]any{"target": "demo"}); err != nil {
+		t.Fatalf("valid input rejected by advertised schema: %v", err)
+	}
+	for _, input := range []any{
+		map[string]any{},
+		map[string]any{"target": "demo", "extra": true},
+		map[string]any{"target": "../demo"},
+	} {
+		if err := inputSchema.Validate(input); err == nil {
+			t.Fatalf("invalid input accepted by advertised schema: %v", input)
+		}
 	}
 	response, err := session.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "helm_diff",
@@ -62,6 +96,9 @@ func TestMCPStdioSubprocess(t *testing.T) {
 	})
 	if err != nil || response.IsError || response.StructuredContent == nil {
 		t.Fatalf("MCP stdio call failed: %v", err)
+	}
+	if _, ok := response.StructuredContent.(map[string]any); !ok {
+		t.Fatalf("structured output must be an object, got %T", response.StructuredContent)
 	}
 	if len(response.Content) != 1 {
 		t.Fatalf("expected one text content item, got %d", len(response.Content))
@@ -76,6 +113,15 @@ func TestMCPStdioSubprocess(t *testing.T) {
 	structured, err := json.Marshal(response.StructuredContent)
 	if err != nil {
 		t.Fatal("cannot encode structured response")
+	}
+	// Normalize json.Number values from the MCP client to the JSON types used by
+	// the schema validator.
+	var output any
+	if err := json.Unmarshal(structured, &output); err != nil {
+		t.Fatal(err)
+	}
+	if err := resolveSchema(tools.Tools[0].OutputSchema).Validate(output); err != nil {
+		t.Fatalf("structured output does not match advertised schema: %v", err)
 	}
 	var metadata Summary
 	if err := json.Unmarshal(structured, &metadata); err != nil ||

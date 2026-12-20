@@ -21,4 +21,20 @@ Chart, baseline and values paths are absolute paths inside the sandbox. Release 
 
 Restrict access to the server registration: the server cannot identify which client called it. Files controlled inside the sandbox are untrusted, and separate exports can observe concurrent edits. Git sources cannot be combined with a Docker Sandbox source on one target.
 
+## Verify a synthetic gateway fixture
+
+For a disposable integration fixture, build the gateway checker for the sandbox's operating system and architecture. For example, on a Linux ARM64 sandbox:
+
+```sh
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o gateway-smoke ./tools/gateway-smoke
+```
+
+Run the binary inside the sandbox after the gateway is configured with a `synthetic` target comparing charts whose `data.value` changes from `baseline` to `chart`:
+
+```sh
+./gateway-smoke -endpoint http://mcp-gateway.docker.internal/mcp
+```
+
+The checker discovers the tool and validates its advertised output schema against the filtered structured response. It also checks for exactly one text item with the expected synthetic diff. It does not create a sandbox, cluster, release, or chart. Run it only against an explicitly authorized fixture.
+
 See the [main guide](../README.md) for client setup and comparison limitations.

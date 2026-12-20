@@ -12,7 +12,11 @@ import (
 var serverVersion = "dev"
 
 func Server(a *Adapter) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "helm-diff-mcp", Version: serverVersion}, nil)
+	// This server registers its complete tool catalog before accepting clients.
+	// The SDK otherwise infers listChanged=true for every registered tool.
+	s := mcp.NewServer(&mcp.Implementation{Name: "helm-diff-mcp", Version: serverVersion}, &mcp.ServerOptions{
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+	})
 	s.AddTool(&mcp.Tool{
 		Name:         "helm_diff",
 		Description:  "Compare host-configured charts or a deployed release, returning redacted resource actions.",
