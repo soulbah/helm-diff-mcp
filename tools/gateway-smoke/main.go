@@ -69,6 +69,14 @@ type boundedTransport struct {
 	diagnostic *transportDiagnostic
 }
 
+// gatewayProxy uses the sandbox proxy only for the allowed gateway hostname.
+func gatewayProxy(req *http.Request) (*url.URL, error) {
+	if req.URL == nil || req.URL.Scheme != "http" || req.URL.Hostname() != "mcp-gateway.docker.internal" {
+		return nil, nil
+	}
+	return http.ProxyFromEnvironment(req)
+}
+
 func (t boundedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	response, err := t.base.RoundTrip(req)
 	if err != nil {
@@ -104,7 +112,7 @@ func check(ctx context.Context, endpoint string) error {
 	diagnostic := &transportDiagnostic{}
 	transport := &mcp.StreamableClientTransport{
 		Endpoint: endpoint, DisableStandaloneSSE: true, MaxRetries: -1, MaxEventSize: maxResponse,
-		HTTPClient: &http.Client{Transport: boundedTransport{base: &http.Transport{Proxy: http.ProxyFromEnvironment}, diagnostic: diagnostic}, CheckRedirect: func(*http.Request, []*http.Request) error {
+		HTTPClient: &http.Client{Transport: boundedTransport{base: &http.Transport{Proxy: gatewayProxy}, diagnostic: diagnostic}, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
 	}

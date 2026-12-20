@@ -35,7 +35,7 @@ Run the binary inside the sandbox after the gateway is configured with a `synthe
 ./gateway-smoke -endpoint http://mcp-gateway.docker.internal/mcp
 ```
 
-Keep the sandbox's proxy environment when running the checker; it uses the configured HTTP proxy for the gateway hostname and bypasses the proxy for loopback addresses.
+Keep the sandbox's proxy environment when running the checker; it uses the configured HTTP proxy only for the gateway hostname, honors `NO_PROXY`, and bypasses the proxy for loopback addresses.
 
 The checker discovers the tool and validates its advertised output schema against the filtered structured response. It also checks for exactly one text item with the expected synthetic diff. It does not test policy denials or create a sandbox, cluster, release, or chart. Run it only against an explicitly authorized fixture.
 

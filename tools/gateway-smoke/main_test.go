@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -128,7 +129,7 @@ func TestGatewayProxyAndLoopback(t *testing.T) {
 			for _, entry := range os.Environ() {
 				key, _, _ := strings.Cut(entry, "=")
 				switch strings.ToLower(key) {
-				case "http_proxy", "https_proxy", "no_proxy", "gateway_proxy_test", "gateway_proxy_endpoint":
+				case "http_proxy", "https_proxy", "no_proxy", "request_method", "gateway_proxy_test", "gateway_proxy_endpoint":
 					continue
 				}
 				cmd.Env = append(cmd.Env, entry)
@@ -152,6 +153,56 @@ func TestGatewayProxyHelper(t *testing.T) {
 	defer cancel()
 	if err := check(ctx, os.Getenv("GATEWAY_PROXY_ENDPOINT")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestGatewayProxyScope(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		endpoint  string
+		noProxy   string
+		wantProxy bool
+	}{
+		{"gateway uses configured proxy", "http://mcp-gateway.docker.internal/mcp", "", true},
+		{"gateway respects no proxy", "http://mcp-gateway.docker.internal/mcp", "mcp-gateway.docker.internal", false},
+		{"loopback bypasses proxy", "http://127.0.0.1/mcp", "", false},
+		{"other host bypasses proxy", "http://example.invalid/mcp", "", false},
+		{"other scheme bypasses proxy", "https://mcp-gateway.docker.internal/mcp", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestGatewayProxyScopeHelper$")
+			for _, entry := range os.Environ() {
+				key, _, _ := strings.Cut(entry, "=")
+				switch strings.ToLower(key) {
+				case "http_proxy", "https_proxy", "no_proxy", "request_method", "gateway_scope_test", "gateway_scope_endpoint", "gateway_scope_expected":
+					continue
+				}
+				cmd.Env = append(cmd.Env, entry)
+			}
+			want := "0"
+			if tc.wantProxy {
+				want = "1"
+			}
+			cmd.Env = append(cmd.Env, "HTTP_PROXY=http://127.0.0.1:8080", "NO_PROXY="+tc.noProxy,
+				"GATEWAY_SCOPE_TEST=1", "GATEWAY_SCOPE_ENDPOINT="+tc.endpoint, "GATEWAY_SCOPE_EXPECTED="+want)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("gateway proxy scope helper failed: %v: %s", err, output)
+			}
+		})
+	}
+}
+
+func TestGatewayProxyScopeHelper(t *testing.T) {
+	if os.Getenv("GATEWAY_SCOPE_TEST") != "1" {
+		return
+	}
+	u, err := url.Parse(os.Getenv("GATEWAY_SCOPE_ENDPOINT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := gatewayProxy(&http.Request{URL: u})
+	if err != nil || (proxy != nil) != (os.Getenv("GATEWAY_SCOPE_EXPECTED") == "1") {
+		t.Fatalf("unexpected proxy selection: %v", err)
 	}
 }
 
