@@ -4,6 +4,7 @@ go 1.27.3
 
 require (
 	github.com/databus23/helm-diff/v3 v3.15.16
+	github.com/google/jsonschema-go v0.4.3
 	github.com/mgutz/ansi v0.0.0-20200706080929-d51e80ef957d
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	golang.org/x/sys v0.50.0
@@ -66,7 +67,6 @@ require (
 	github.com/gonvenience/ytbx v1.5.0 // indirect
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/gnostic-models v0.7.1 // indirect
-	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gosuri/uitable v0.0.4 // indirect
 	github.com/homeport/dyff v1.12.0 // indirect
